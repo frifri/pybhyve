@@ -11,6 +11,9 @@ from .const import (
     API_POLL_PERIOD,
     DEVICES_PATH,
     DEVICE_HISTORY_PATH,
+    EVENT_DEVICE_IDLE,
+    EVENT_WATERING_COMPLETE,
+    EVENT_WATERING_IN_PROGRESS,
     TIMER_PROGRAMS_PATH,
     LOGIN_PATH,
     WS_HOST,
@@ -119,8 +122,55 @@ class Client:
 
         self._last_poll_device_histories = now
 
+    def _update_watering_status(self, data):
+        """Update cached watering status from a websocket event."""
+        if not isinstance(data, dict):
+            return
+
+        event = data.get("event")
+        if event not in (
+            EVENT_DEVICE_IDLE,
+            EVENT_WATERING_COMPLETE,
+            EVENT_WATERING_IN_PROGRESS,
+        ):
+            return
+
+        device_id = data.get("device_id")
+        if not device_id:
+            return
+
+        for device in self._devices:
+            if device.get("id") != device_id:
+                continue
+
+            status = device.get("status")
+            if not isinstance(status, dict):
+                status = {}
+                device["status"] = status
+            if event != EVENT_WATERING_IN_PROGRESS:
+                status["watering_status"] = None
+                return
+
+            current_station = data.get("current_station")
+            run_time = data.get("run_time")
+            stations = data.get("stations") or []
+            if not stations and current_station is not None and run_time is not None:
+                stations = [{"station": current_station, "run_time": run_time}]
+
+            status["watering_status"] = {
+                "current_station": current_station,
+                "program": data.get("program"),
+                "run_time": run_time,
+                "started_watering_station_at": data.get(
+                    "started_watering_station_at"
+                ),
+                "stations": stations,
+            }
+            return
+
     async def _async_ws_handler(self, data):
         """Process incoming websocket message."""
+        self._update_watering_status(data)
         if self._async_callback:
             ensure_future(self._async_callback(data))
 
@@ -176,6 +226,13 @@ class Client:
             if device.get("id") == device_id:
                 return device
         return None
+
+    async def get_device_status(self, device_id, force_update=False):
+        """Get device status by id."""
+        device = await self.get_device(device_id, force_update=force_update)
+        if device is None:
+            return None
+        return device.get("status")
 
     async def get_device_history(self, device_id, force_update=False):
         """Get device watering history by id."""

@@ -54,6 +54,26 @@ async def main() -> None:
 asyncio.get_event_loop().run_until_complete(main())
 ```
 
+## Device watering status
+
+The devices API includes a `status.watering_status` value for sprinkler timers.
+It is `null` while the device is idle and contains the active station, program,
+runtime, and start time while watering.
+
+```python
+status = await client.get_device_status("<DEVICE ID>", force_update=True)
+watering_status = status and status.get("watering_status")
+
+if watering_status is not None:
+    _LOGGER.info(
+        "Watering station %s", watering_status.get("current_station")
+    )
+```
+
+`force_update=True` bypasses the five-minute REST cache. After a device has been
+loaded, `watering_in_progress_notification`, `watering_complete`, and
+`device_idle` WebSocket events keep its cached `watering_status` current.
+
 ## Contributing
 
 1. [Check for open features/bugs](https://github.com/sebr/pybhyve/issues)
